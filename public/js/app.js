@@ -2421,7 +2421,8 @@ const App = {
       const q = input.value.trim();
       if (!q) return;
       if (looksLikeUrl(q)) {
-        const url = /^https?:\/\//i.test(q) ? q : 'http://' + q;
+        // 只有普通站点才补 http://；ftp、file、magnet 自带协议，nas:5000 这种主机名要补
+        const url = /^(https?|ftp|file):\/\//i.test(q) || /^magnet:/i.test(q) ? q : 'http://' + q;
         window.open(url, '_blank', 'noopener');
       } else {
         window.open(this.currentEngine().url.replace('{query}', encodeURIComponent(q)), '_blank', 'noopener');
