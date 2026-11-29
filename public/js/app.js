@@ -3237,7 +3237,8 @@ const App = {
         const open = $$('.modal:not([hidden])');
         for (let i = open.length - 1; i >= 0; i--) {
           if (open[i].id === 'loginModal') continue;
-          open[i].hidden = true;
+          if (open[i].id === 'settingsModal') this.closeSettings(true);
+          else open[i].hidden = true;
           break;
         }
         this.engineMenu(false);
@@ -3274,14 +3275,60 @@ const App = {
   /* ---------- settings ---------- */
 
   openSettings(tab = 'look') {
+    const m = $('#settingsModal');
+    // 已经开着就别再起一次草稿：那会把「取消」能退回的基线挪到当下
+    if (!m.hidden) {
+      this.switchTab(tab);
+      return;
+    }
+    Store.beginDraft();
     this.syncSettings();
     this.switchTab(tab);
-    $('#settingsModal').hidden = false;
+    m.hidden = false;
+  },
+
+  // 设置页里的改动都留在草稿里，只有这里（保存 / 关窗 / Esc）才写进 NAS
+  async closeSettings(commit = true) {
+    const m = $('#settingsModal');
+    if (m.hidden) return;
+    if (!Store.draft) {
+      m.hidden = true;
+      return;
+    }
+    const changed = Store.drafted;
+    if (!commit) {
+      Store.cancelDraft();
+      if (changed) {
+        this.renderAll();
+        this.syncSettings();
+        this.toast('已撤销这次在设置里做的改动', 2600);
+      }
+      m.hidden = true;
+      return;
+    }
+    if (!changed) {
+      Store.cancelDraft();
+      m.hidden = true;
+      return;
+    }
+    const saveBtn = $('#settingsSave');
+    if (saveBtn) saveBtn.disabled = true;
+    const ok = await Store.commitDraft();
+    if (saveBtn) saveBtn.disabled = false;
+    if (!ok) {
+      this.toast('保存失败：' + (Store.lastError || '未知错误'), 5200, true);
+      return;
+    }
+    m.hidden = true;
+    this.toast('设置已保存', 2000);
   },
 
   switchTab(tab) {
     for (const b of $$('.tab')) b.classList.toggle('active', b.dataset.tab === tab);
     for (const body of $$('.tab-body')) body.hidden = body.dataset.body !== tab;
+    // 改密码走独立接口、立即生效，跟底部这条「草稿保存」不是一回事，切过去时先收起来
+    const foot = $('#settingsFoot');
+    if (foot) foot.hidden = tab === 'safe';
     // 应用与容器一览只在打开那一栏时重建：主页有上百个应用，别的栏里没必要跟着重排
     if (tab === 'apps') this.renderAppList();
     if (tab === 'docker') this.renderDockerPane();
@@ -3848,9 +3895,13 @@ const App = {
   bindSettings() {
     for (const m of [$('#settingsModal'), $('#linkModal'), $('#groupModal')]) {
       m.addEventListener('click', (e) => {
-        if (e.target === m || (e.target instanceof Element && e.target.closest('[data-close]'))) m.hidden = true;
+        if (e.target !== m && !(e.target instanceof Element && e.target.closest('[data-close]'))) return;
+        if (m.id === 'settingsModal') this.closeSettings(true);
+        else m.hidden = true;
       });
     }
+    $('#settingsSave').addEventListener('click', () => this.closeSettings(true));
+    $('#settingsCancel').addEventListener('click', () => this.closeSettings(false));
     for (const b of $$('.tabs .tab')) b.addEventListener('click', () => this.switchTab(b.dataset.tab));
     $('#appNewBtn').addEventListener('click', () => this.openLinkModal(null));
     // 建组不必先开编辑模式：这一栏和主页编辑条开的是同一个弹层
@@ -4129,6 +4180,7 @@ const App = {
         if (!parsed || !Array.isArray(parsed.groups)) throw new Error('文件结构不对，缺少 groups');
         await Api.saveConfig(parsed);
         await Store.reloadConfig();
+        Store.rebaseDraft();
         Store.onChange();
         this.renderAll();
         this.syncSettings();
@@ -4179,6 +4231,7 @@ const App = {
       try {
         await Api.saveConfig({});
         await Store.reloadConfig();
+        Store.rebaseDraft();
         this.renderAll();
         this.syncSettings();
         this.toast('已清空为初始配置');

@@ -880,6 +880,22 @@ code {
 .modal-card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.2px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .modal-foot { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+/* 设置页底部常驻一条：所有 tab 的改动都先留在草稿里，点保存或直接关窗才落盘 */
+.settings-foot {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px -24px -24px;
+  padding: 13px 24px;
+  border-top: 1px solid var(--hairline);
+  background: var(--modal);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.settings-foot .muted { font-size: 12px; line-height: 1.4; }
 
 .tabs { display: flex; gap: 4px; margin: 16px 0 4px; flex-wrap: wrap; border-bottom: 1px solid var(--hairline); padding-bottom: 10px; }
 .tab { border: 1px solid transparent; background: transparent; padding: 7px 12px; border-radius: 999px; cursor: pointer; font-size: 13px; color: var(--text-dim); transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease; }
@@ -1701,6 +1717,9 @@ body.board-drag .mod { cursor: grabbing; }
   .dk-row .size-set input[type="range"] { flex: 1 1 auto; width: auto; min-width: 0; }
   /* 弹层左右各让开 8px：内容宽从 292 回到 308，一览那行的读数就不用再被截 */
   .modal-card { padding: 18px 16px 20px; }
+  /* 设置页那条底栏跟着卡片的内边距贴边，提示文字在手机上单独占一行 */
+  .settings-foot { bottom: -20px; margin: 16px -16px -20px; padding: 12px 16px; flex-wrap: wrap; }
+  .settings-foot .muted { flex: 1 1 100%; }
 
   /* 「常用站点」那一栏的格子在手机上不照桌面那样铺：132 的下限在 310 的内容宽里出来的是两列半，
      每一格的名字都被咬断。这里把下限收到 110（正好两列），并把格子内容的自动最小宽度放开、名字允许折行 */

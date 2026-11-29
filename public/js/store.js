@@ -13,16 +13,37 @@ const normalizeUrl = (v) => {
   const s = String(v || '').trim();
   if (!s) return '';
   if (s.startsWith('/') && !s.startsWith('//')) return s;
-  if (/^(https?|magnet|ftp|file):\/\//i.test(s)) return s;
+  if (/^magnet:/i.test(s)) return s;
+  if (/^(https?|ftp|file):\/\//i.test(s)) return s;
   if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return '';
   return 'http://' + s;
 };
 
+// 搜索框里敲的算不算网址：英文单词和文件名（index.html、test.py、node.js、v1.2.10）都走搜索引擎。
+// 白名单故意不收 py / sh / md / pl / rs / so / cc 这些同时是文件名后缀的国家码。
+const URL_TLDS = new Set(
+  (
+    'com net org cn io dev app ai co me tv xyz top info site online store shop cloud link live vip club ' +
+    'fun tech work art blog wiki plus run web uk de jp fr ru kr hk tw sg au ca nl se no fi dk ch es it br ' +
+    'local lan home internal'
+  ).split(' ')
+);
+
 const looksLikeUrl = (s) => {
   const t = String(s || '').trim();
   if (!t || /\s/.test(t)) return false;
-  if (/^(https?|magnet|ftp|file):\/\//i.test(t)) return true;
-  return /^[^\s/]+\.[^\s/]{2,}(:\d+)?([/?#].*)?$/.test(t);
+  if (/^magnet:/i.test(t)) return true;
+  if (/^(https?|ftp|file):\/\//i.test(t)) return true;
+  if (/^www\./i.test(t)) return true;
+  const hostPort = t.split(/[/?#]/)[0];
+  const host = hostPort.replace(/:\d{1,5}$/, '');
+  if (/^localhost$/i.test(host)) return true;
+  if (/^\[[0-9a-f:.]+\]$/i.test(host)) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  // 单标签主机名带端口（nas:5000）是内网地址；不带端口的一律当搜索词
+  if (hostPort !== host && /^[a-z0-9][a-z0-9-]*$/i.test(host)) return true;
+  const m = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.([a-z]{2,24})$/i.exec(host);
+  return Boolean(m && URL_TLDS.has(m[1].toLowerCase()));
 };
 
 const domainOf = (url) => {
@@ -246,6 +267,54 @@ const Store = {
   _timer: 0,
   rev: '',
   _dirty: false,
+  draft: false,
+  snapshot: null,
+
+  // 设置页打开期间进草稿：所有改动只改内存，点保存或关闭设置页时才写盘；点取消还原快照
+  beginDraft() {
+    if (!this.cfg) return;
+    clearTimeout(this._timer);
+    this.draft = true;
+    this.snapshot = this.clone(this.cfg);
+    // 打开设置页之前可能还有排版改动没落盘（700ms 定时器刚被清掉），取消草稿时不能把它一起丢了
+    this._dirtyBeforeDraft = this._dirty;
+  },
+
+  get drafted() {
+    return Boolean(this.draft && this.snapshot && JSON.stringify(this.cfg) !== JSON.stringify(this.snapshot));
+  },
+
+  async commitDraft() {
+    if (!this.draft) return true;
+    this.draft = false;
+    this.snapshot = null;
+    clearTimeout(this._timer);
+    this._dirty = true;
+    // 打开设置页之前那次自动保存可能还没回来，等它落完再提交草稿，否则这一份会被吞掉
+    let guard = 0;
+    while (this.saving && guard++ < 160) await new Promise((r) => setTimeout(r, 60));
+    this.lastError = null;
+    await this.persist();
+    return !this.lastError;
+  },
+
+  cancelDraft() {
+    if (!this.draft) return false;
+    this.draft = false;
+    clearTimeout(this._timer);
+    if (this.snapshot) this.cfg = this.snapshot;
+    this.snapshot = null;
+    this._dirty = Boolean(this._dirtyBeforeDraft);
+    this.onChange();
+    if (this._dirty) this.touch();
+    return true;
+  },
+
+  // 导入 / 清空这种整份替换已经自己写进 NAS 了：把草稿基线挪到新配置上，取消时不会再滚回旧配置
+  rebaseDraft() {
+    if (!this.draft) return;
+    this.snapshot = this.clone(this.cfg);
+  },
 
   async boot() {
     this.session = await Api.session();
@@ -291,6 +360,7 @@ const Store = {
     clearTimeout(this._timer);
     this._dirty = true;
     if (this.saving) this._dirtyAfterSave = true;
+    if (this.draft) return;
     this._timer = setTimeout(() => this.persist(), 700);
   },
 
@@ -317,7 +387,7 @@ const Store = {
       this.saving = false;
       if (this._dirtyAfterSave) {
         this._dirtyAfterSave = false;
-        this.persist();
+        if (!this.draft) this.persist();
       }
     }
   },
@@ -325,6 +395,10 @@ const Store = {
   async replaceConfig(cfg) {
     this.cfg = cfg;
     this._dirty = true;
+    if (this.draft) {
+      this.onChange();
+      return;
+    }
     await this.persist();
     this.onChange();
   },
