@@ -139,7 +139,7 @@ docker compose up -d
 
 ```text
 安装目录：./dat
-镜像：ghcr.io/peekaboo789/nasphere:1.2.10
+镜像：ghcr.io/peekaboo789/nasphere:1.2.11
 compose 项目名：nasphere（容器叫 nasphere-nasphere-1）
 宿主端口：18086
 数据目录：./data（就在安装目录里）
@@ -209,10 +209,10 @@ chmod +x deploy.sh
 在安装目录里执行：
 
 ```bash
-./deploy.sh --tag 1.2.10
+./deploy.sh --tag 1.2.11
 ```
 
-脚本会 pull 那个标签的镜像、用同一个 `data/` 重新起容器。不写 `--tag` 就重跑当前默认标签（`1.2.10`），ghcr 上同名标签被重推过时它会拉回新的那份。
+脚本会 pull 那个标签的镜像、用同一个 `data/` 重新起容器。不写 `--tag` 就重跑当前默认标签（`1.2.11`），ghcr 上同名标签被重推过时它会拉回新的那份。
 
 一键安装过的那条命令也可以直接重跑。
 
@@ -284,7 +284,7 @@ uploads/
 docker compose up -d
 ```
 
-镜像本地没有时 compose 自己拉 `ghcr.io/peekaboo789/nasphere:1.2.10`，拉下来直接起容器。
+镜像本地没有时 compose 自己拉 `ghcr.io/peekaboo789/nasphere:1.2.11`，拉下来直接起容器。
 
 默认访问：
 
@@ -317,8 +317,8 @@ http://<NAS-IP>:9000
 `ghcr.io` 拉不动的机器改用离线镜像包：`docker load` 完之后补一个同名标签再起 compose——
 
 ```bash
-docker load -i nasphere-1.2.10-linux-amd64.tar.gz
-docker tag local/nasphere:1.2.10 ghcr.io/peekaboo789/nasphere:1.2.10
+docker load -i nasphere-1.2.11-linux-amd64.tar.gz
+docker tag local/nasphere:1.2.11 ghcr.io/peekaboo789/nasphere:1.2.11
 docker compose up -d
 ```
 
@@ -330,10 +330,10 @@ docker compose up -d
 
 # 🐳 Docker Run
 
-先拉镜像（想自己从源码 build 就换成 `docker build -t ghcr.io/peekaboo789/nasphere:1.2.10 .`）：
+先拉镜像（想自己从源码 build 就换成 `docker build -t ghcr.io/peekaboo789/nasphere:1.2.11 .`）：
 
 ```bash
-docker pull ghcr.io/peekaboo789/nasphere:1.2.10
+docker pull ghcr.io/peekaboo789/nasphere:1.2.11
 ```
 
 然后：
@@ -347,7 +347,7 @@ docker run -d \
   -e NAV_PASSWORD='你自己的密码' \
   -v "$(pwd)/data:/app/data" \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/peekaboo789/nasphere:1.2.10
+  ghcr.io/peekaboo789/nasphere:1.2.11
 ```
 
 `-e NAV_PASSWORD` 只在 `data/auth.json` 还不存在时生效，是唯一能在首次启动前定下非默认密码的口子——compose 和 `deploy.sh` 那两条路线都不带它。
@@ -402,7 +402,7 @@ dist/nasphere-<版本>.sha256
 将镜像包传到 NAS 后：
 
 ```bash
-./deploy.sh --tar dist/nasphere-1.2.10-linux-amd64.tar.gz
+./deploy.sh --tar dist/nasphere-1.2.11-linux-amd64.tar.gz
 ```
 
 脚本会：
@@ -1668,7 +1668,7 @@ dat/
 | --------------- | -------------------------- | ------------- |
 | `INSTALL_ROOT`  | `./dat`                    | 安装目录（相对当前目录），等价于 `--root` |
 | `IMAGE`         | `ghcr.io/peekaboo789/nasphere` | 镜像仓库，换 fork 或内网仓库就改它 |
-| `TAG`           | `1.2.10`                    | 镜像标签（脚本里写死的默认值，不读 package.json） |
+| `TAG`           | `1.2.11`                    | 镜像标签（脚本里写死的默认值，不读 package.json） |
 | `HOST_PORT`     | `18086`                    | NAS 宿主机端口     |
 | `DATA_DIR`      | `<安装目录>/data`              | 宿主侧数据目录      |
 | `TZ`            | `Asia/Shanghai`            | 写进 compose 的容器时区 |
@@ -1709,10 +1709,10 @@ dat/
 修改数据目录。
 
 ```bash
-./deploy.sh --tag 1.2.10
+./deploy.sh --tag 1.2.11
 ```
 
-指定镜像版本，也就是拉 `ghcr.io/peekaboo789/nasphere:1.2.10`。
+指定镜像版本，也就是拉 `ghcr.io/peekaboo789/nasphere:1.2.11`。
 
 ```bash
 ./deploy.sh --dry-run
@@ -1721,7 +1721,7 @@ dat/
 只显示操作，不执行。
 
 ```bash
-./deploy.sh --tar dist/nasphere-1.2.10-linux-arm64.tar.gz
+./deploy.sh --tar dist/nasphere-1.2.11-linux-arm64.tar.gz
 ```
 
 使用离线镜像，跳过 `docker pull`。
@@ -1921,6 +1921,12 @@ NASphere 当前是：
 ---
 
 # 🆕 更新日志
+
+## v1.2.11
+
+设置页改成手动保存：页内的外观、小组件、编辑应用、应用矩阵、数据这些改动都先进内存草稿，底部一条「保存 / 取消」管全部；保存或直接关窗才写 NAS，点取消退回打开设置时的样子。导入配置和「清空为初始配置」自己就会写盘，写完把草稿基线一起挪过去，取消不会把刚导入的那份滚回旧版；打开设置之前那条还没落盘的排版改动也不会被取消连坐丢掉。
+
+搜索框只把真网址当网址：带协议、`www.`、IP、`localhost`、单标签带端口和常见国家域名后缀的才直接打开，英文单词、`index.html` 这类文件名一律交给搜索引擎。顺带修了给 `ftp://`、`file://`、`magnet:` 强加 `http://` 的老毛病。
 
 ## v1.2.10
 
