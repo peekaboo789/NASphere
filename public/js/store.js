@@ -318,14 +318,17 @@ const Store = {
 
   async boot() {
     this.session = await Api.session();
-    if (!this.session.authed) return false;
+    const signedIn = !!this.session.authed;
     try {
       await this.reloadConfig();
     } catch (e) {
       if (e.status !== 401) throw e;
-      this.session = { authed: false };
+      // 老版本服务端不给匿名配置，只能回登录页
+      this.anon = true;
       return false;
     }
+    this.anon = !signedIn;
+    if (this.anon) this.editMode = false;
     return true;
   },
 
@@ -350,10 +353,18 @@ const Store = {
     return this.cfg;
   },
 
+  // 匿名访客：主页照常显示，所有写操作在 mutate 这一处统一拦下，交给页面弹登录
+  anon: false,
+
   mutate(fn) {
+    if (this.anon) {
+      document.dispatchEvent(new CustomEvent('nav:login-required'));
+      return false;
+    }
     fn(this.cfg);
     this.touch();
     this.onChange();
+    return true;
   },
 
   touch() {
@@ -365,7 +376,7 @@ const Store = {
   },
 
   async persist() {
-    if (!this.cfg) return;
+    if (!this.cfg || this.anon) return;
     if (this.saving) {
       this._dirtyAfterSave = true;
       return;

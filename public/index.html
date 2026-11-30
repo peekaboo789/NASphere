@@ -32,6 +32,7 @@
   <!-- 右上角低调工具区：内外网切换 + 设置 -->
   <div class="corner-tools">
     <button class="corner-btn" type="button" id="netBtn"></button>
+    <button class="corner-btn" type="button" id="loginBtn" title="登录后可编辑" aria-label="登录" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8.4" cy="15.6" r="4.1"></circle><path d="M11.6 12.4 20 4M16.9 7.1l2.1 2.1M14.4 9.6l2 2"></path></svg></button>
     <button class="corner-btn" type="button" id="settingsBtn" title="设置（快捷键 ,）" aria-label="设置">⚙️</button>
   </div>
 
@@ -113,6 +114,7 @@
       <input class="field" type="text" id="loginAccount" name="account" placeholder="账号" maxlength="32" autocomplete="username" spellcheck="false" required>
       <input class="field" type="password" id="loginPassword" name="password" placeholder="密码" autocomplete="current-password" required>
       <button class="btn primary" type="submit" id="loginSubmit">登录</button>
+      <button class="btn login-back" type="button" id="loginBack" hidden>返回主页（只读浏览）</button>
       <p class="error" id="loginError" hidden></p>
     </form>
   </div>

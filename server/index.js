@@ -853,6 +853,27 @@ function loginWallpaperPath() {
   return /^[A-Za-z0-9._-]{1,80}$/.test(name) ? '/media/' + name : '';
 }
 
+// 匿名访客能取的那几张图：壁纸 + 配置里引用到的 /media 地址（图标、上传图、视频壁纸）+ 抓图留档。
+// 目录里没被引用的文件仍然要登录。主页一次要拉几十张图，1.5 秒内复用同一份集合，别每张都重读配置。
+let publicMediaAt = 0;
+let publicMediaSet = new Set();
+function publicMediaPath(p) {
+  if (!/^\/media\/[A-Za-z0-9_.-]{1,80}$/.test(p)) return false;
+  if (Date.now() - publicMediaAt > 1500) {
+    const set = new Set();
+    try {
+      const cfg = readConfig();
+      for (const s of collectStrings(cfg, new Set())) set.add(s);
+      const name = path.basename(String(cfg.appearance.wallpaper.value || ''));
+      if (cfg.appearance.wallpaper.kind === 'upload' && /^[A-Za-z0-9._-]{1,80}$/.test(name)) set.add('/media/' + name);
+    } catch {}
+    for (const rec of Object.values(readIconCache())) if (rec && typeof rec.file === 'string') set.add(rec.file);
+    publicMediaSet = set;
+    publicMediaAt = Date.now();
+  }
+  return publicMediaSet.has(p);
+}
+
 function loginWallpaper() {
   const wp = readConfig().appearance.wallpaper;
   const out = { kind: 'none', value: '', fit: wp.fit, blur: 0, dim: 0.32 };
@@ -2861,7 +2882,11 @@ const server = http.createServer((req, res) => {
 
   if (!/^(GET|POST|PUT|HEAD)$/.test(req.method)) return send(res, 405, { error: 'method not allowed' }, { Allow: 'GET, POST, PUT, HEAD' });
 
-  const authed = checkToken(parseCookies(req)[COOKIE_NAME]);
+  // 主页对匿名访客公开只读：整份配置和两组实时读数照常给（谁都能看主页），写操作仍然要登录
+  const publicRead =
+    req.method === 'GET' &&
+    (p === '/api/config' || p === '/api/config/rev' || p === '/api/docker/state' || p === '/api/system/state');
+  const authed = publicRead || checkToken(parseCookies(req)[COOKIE_NAME]);
 
   if (p === '/api/session') return send(res, 200, sessionView(authed));
 
@@ -2879,8 +2904,8 @@ const server = http.createServer((req, res) => {
   if (!authed) {
     if (p.startsWith('/api/')) return send(res, 401, { error: 'unauthorized' });
     if (p.startsWith('/media/')) {
-      // 只放行正被登录页当壁纸用的那一张，其余上传图片依然要登录
-      if (p === loginWallpaperPath()) return serveMedia(req, res, p);
+      // 只放行主页与登录页正在用的那几张，目录里没被引用的上传件依然要登录
+      if (publicMediaPath(p)) return serveMedia(req, res, p);
       return send(res, 401, { error: 'unauthorized' });
     }
     return serveStatic(req, res, p);

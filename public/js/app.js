@@ -513,13 +513,34 @@ const App = {
     }
     Widgets.startClock();
     this.renderAll();
+    this.syncAuthUi();
     Widgets.refreshWeather();
     clearInterval(this.weatherTimer);
     this.weatherTimer = setInterval(() => Widgets.refreshWeather(), 15 * 60000);
     this.startConfigWatch();
-    if (Store.session.defaultPasswordInUse) {
+    if (!Store.anon && Store.session.defaultPasswordInUse) {
       this.toast('正在使用默认密码 admin123，请到「设置 → 安全」修改', 6000);
     }
+  },
+
+  // 匿名访客照样看主页，只是右上角多一枚登录钥匙，所有写入口统一在 mutate 那层被拦下来
+  syncAuthUi() {
+    const anon = !!Store.anon;
+    $('#loginBtn').hidden = !anon;
+    document.documentElement.dataset.anon = anon ? 'on' : 'off';
+  },
+
+  // 匿名时点到要写配置的地方：主页不收起，直接把登录卡片叠上来，登录完原地接着用
+  askLogin(msg) {
+    if (!Store.anon) return;
+    this.closeCtxMenu();
+    $('#loginBack').hidden = false;
+    $('#loginModal').hidden = false;
+    this.renderLoginPage();
+    $('#loginError').hidden = true;
+    $('#loginError').textContent = '';
+    if (msg) this.toast(msg, 2600, true);
+    setTimeout(() => $('#loginAccount').focus(), 30);
   },
 
   /* ---------- 外部修改 config.json 的自动同步 ---------- */
@@ -1000,6 +1021,7 @@ const App = {
   },
 
   beginDockerDrag(st) {
+    if (Store.anon) return;
     st.active = true;
     if (!st.free) return;
     st.el.classList.add('dragging');
@@ -1098,7 +1120,9 @@ const App = {
       menu.appendChild(this.ctxItem('⧉ 复制链接', false, async () => this.toast((await copyText(href)) ? '链接已复制' : '复制失败', 2200, true)));
     }
     // 只有查到的那一刻是运行中才给停止 / 重启，反过来才给启动；数据还没回来就全部按着
-    if (isResource(item)) {
+    if (Store.anon) {
+      menu.appendChild(this.ctxItem('🔑 登录后编辑', false, () => this.askLogin()));
+    } else if (isResource(item)) {
       // 资源组件没有可操作的对象，只有数字：启停那三项别出现在它身上
       menu.appendChild(this.ctxItem('✎ 编辑', false, () => this.openLinkModal(item, '', 'res')));
       menu.appendChild(this.ctxItem('✕ 移除组件', true, () => this.removeDockerItem(item)));
@@ -1503,15 +1527,19 @@ const App = {
       })
     );
     // 编辑弹层是独立模态，不必先开「设置」：右键直接改这张卡，保存后主页与设置那列一起刷
-    menu.appendChild(this.ctxItem('✎ 编辑', false, () => this.openLinkModal(link, groupId)));
-    const g = (Store.cfg.groups || []).find((x) => x.id === groupId);
-    const links = g ? g.links : [];
-    const pos = links.findIndex((l) => l.id === link.id);
-    const goTo = (index) => this.moveLink({ kind: 'link', linkId: link.id, groupId }, groupId, index);
-    // 组尾要报成「挪之前那一栏的条数」，moveLink 会自己扣掉卡片本身那一格
-    menu.appendChild(this.ctxItem('⤒ 移到本组最前', false, () => goTo(0), pos <= 0));
-    menu.appendChild(this.ctxItem('⤓ 移到本组最后', false, () => goTo(links.length), pos >= links.length - 1));
-    menu.appendChild(this.ctxItem('✕ 移除', true, () => this.removeLink(link, groupId)));
+    if (Store.anon) {
+      menu.appendChild(this.ctxItem('🔑 登录后编辑', false, () => this.askLogin()));
+    } else {
+      menu.appendChild(this.ctxItem('✎ 编辑', false, () => this.openLinkModal(link, groupId)));
+      const g = (Store.cfg.groups || []).find((x) => x.id === groupId);
+      const links = g ? g.links : [];
+      const pos = links.findIndex((l) => l.id === link.id);
+      const goTo = (index) => this.moveLink({ kind: 'link', linkId: link.id, groupId }, groupId, index);
+      // 组尾要报成「挪之前那一栏的条数」，moveLink 会自己扣掉卡片本身那一格
+      menu.appendChild(this.ctxItem('⤒ 移到本组最前', false, () => goTo(0), pos <= 0));
+      menu.appendChild(this.ctxItem('⤓ 移到本组最后', false, () => goTo(links.length), pos >= links.length - 1));
+      menu.appendChild(this.ctxItem('✕ 移除', true, () => this.removeLink(link, groupId)));
+    }
     menu.hidden = false;
     this.ctxTarget = link.id;
     // 先量出菜单尺寸再夹进视口，贴近边缘时往反方向收
@@ -1564,6 +1592,13 @@ const App = {
     name.title = g.collapsed ? '展开分组' : '折叠分组';
     name.setAttribute('aria-expanded', String(!g.collapsed));
     name.addEventListener('click', () => {
+      // 匿名访客允许折叠看一眼，但这只改眼前这份 DOM，不动 NAS 上的配置
+      if (Store.anon) {
+        const folded = sec.classList.toggle('folded');
+        name.title = folded ? '展开分组' : '折叠分组';
+        name.setAttribute('aria-expanded', String(!folded));
+        return;
+      }
       Store.mutate((c) => {
         const t = c.groups.find((x) => x.id === g.id);
         if (t) t.collapsed = !t.collapsed;
@@ -1922,6 +1957,7 @@ const App = {
      回调服务端按同一个地址存进 NAS，成功后把这张卡改成 /media 固定。
      同一页里同一张卡只试一次；服务端只认这张卡自己的候选地址，不做任意 URL 抓取。 */
   pinFoundIcon(id, url) {
+    if (Store.anon) return;
     if (!this._iconSaved) this._iconSaved = new Set();
     const key = id + '|' + url;
     if (this._iconSaved.has(key)) return;
@@ -2137,6 +2173,7 @@ const App = {
   },
 
   beginHoldDrag(st) {
+    if (Store.anon) return;
     st.active = true;
     st.el.classList.add('dragging');
     document.body.classList.add('holding-drag');
@@ -2442,6 +2479,7 @@ const App = {
 
   // 第三参数决定这个弹层是哪一路：false「编辑应用」、true「容器组件」、'res'「读数卡（只改名称与图标）」
   openLinkModal(link, groupId, mode = false) {
+    if (Store.anon) return this.askLogin('登录后才能编辑应用');
     const dockerMode = mode === true;
     const resMode = mode === 'res';
     const tileMode = dockerMode || resMode;
@@ -2970,6 +3008,7 @@ const App = {
   },
 
   openGroupModal(group) {
+    if (Store.anon) return this.askLogin('登录后才能新建分组');
     const icon = group && group.icon ? group.icon : '';
     const kind = !icon ? 'letter' : group.iconKind === 'image' ? 'image' : 'emoji';
     this.groupDraft = {
@@ -3104,6 +3143,7 @@ const App = {
 
   bindTopbar() {
     $('#settingsBtn').addEventListener('click', () => this.openSettings('look'));
+    $('#loginBtn').addEventListener('click', () => this.askLogin());
     $('#netBtn').addEventListener('click', () => this.setNetMode(this.netMode === 'lan' ? 'wan' : 'lan'));
     $('#editModeToggle').addEventListener('change', (e) => {
       Store.editMode = e.target.checked;
@@ -3141,6 +3181,7 @@ const App = {
   },
 
   toggleEdit() {
+    if (Store.anon) return this.askLogin('登录后才能编辑');
     Store.editMode = !Store.editMode;
     this.renderAll();
     this.toast(Store.editMode ? '编辑模式已开启' : '编辑模式已关闭');
@@ -3154,6 +3195,7 @@ const App = {
   },
 
   bindSaveStateHandlers() {
+    document.addEventListener('nav:login-required', () => this.askLogin('登录后才能修改'));
     document.addEventListener('nav:error', (e) => {
       this.setSaveState('保存失败：' + e.detail.message);
       this.toast('保存失败：' + e.detail.message, 4000, true);
@@ -3197,6 +3239,8 @@ const App = {
     $('#sideNav').hidden = true;
     $('#scrollZone').hidden = true;
     $('#loginModal').hidden = false;
+    // 这里是「没配置就进不来」的整页登录，没有返回主页可退；返回按钮只属于匿名浏览时的按需登录
+    $('#loginBack').hidden = true;
     this.renderLoginPage();
     $('#loginError').hidden = !msg;
     $('#loginError').textContent = msg || '';
@@ -3210,19 +3254,39 @@ const App = {
   },
 
   bindLogin() {
+    $('#loginBack').addEventListener('click', () => {
+      if (!Store.cfg) {
+        location.reload();
+        return;
+      }
+      $('#loginModal').hidden = true;
+      this.syncAuthUi();
+    });
     $('#loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('#loginSubmit');
       btn.disabled = true;
       try {
         await Api.login($('#loginAccount').value.trim(), $('#loginPassword').value);
+        $('#loginBack').hidden = true;
         $('#loginModal').hidden = true;
         $('#loginAccount').value = '';
         $('#loginPassword').value = '';
         await Store.boot();
         await this.startSession();
       } catch (err) {
-        this.showLogin(err.message);
+        // 匿名浏览时的按需登录：密码错了只在卡片里报错，别把整页切去登录态
+        if (Store.anon && Store.cfg) {
+          const box = $('#loginError');
+          box.hidden = false;
+          box.textContent = err.message;
+          const card = $('#loginForm');
+          card.classList.remove('shake');
+          void card.offsetWidth;
+          card.classList.add('shake');
+        } else {
+          this.showLogin(err.message);
+        }
       } finally {
         btn.disabled = false;
       }
@@ -3254,9 +3318,11 @@ const App = {
         $('#searchInput').focus();
       } else if (e.key.toLowerCase() === 'e') {
         e.preventDefault();
+        if (Store.anon) return this.askLogin('登录后才能编辑');
         this.toggleEdit();
       } else if (e.key === ',') {
         e.preventDefault();
+        if (Store.anon) return this.askLogin('登录后才能修改设置');
         this.openSettings('look');
       }
     });
@@ -3276,6 +3342,7 @@ const App = {
   /* ---------- settings ---------- */
 
   openSettings(tab = 'look') {
+    if (Store.anon) return this.askLogin('登录后才能修改设置');
     const m = $('#settingsModal');
     // 已经开着就别再起一次草稿：那会把「取消」能退回的基线挪到当下
     if (!m.hidden) {
@@ -3665,6 +3732,7 @@ const App = {
   },
 
   addSite(cat, url) {
+    if (Store.anon) return this.askLogin('登录后才能把站点加到主页');
     const s = SITE_CATALOG.find((x) => x.cat === cat && this.siteKey(x.url) === this.siteKey(url));
     if (!s || this.siteAdded(s.url)) return;
     const link = { id: uid('l'), title: s.name, url: s.url, icon: '', iconKind: 'auto', desc: '' };
@@ -3681,6 +3749,7 @@ const App = {
   },
 
   addSiteCat(cat) {
+    if (Store.anon) return this.askLogin('登录后才能把站点加到主页');
     const missing = SITE_CATALOG.filter((s) => s.cat === cat && !this.siteAdded(s.url));
     if (!missing.length) return this.toast(`「${cat}」这一类都已经在页面上了`, 2200);
     const links = missing.map((s) => ({ id: uid('l'), title: s.name, url: s.url, icon: '', iconKind: 'auto', desc: '' }));

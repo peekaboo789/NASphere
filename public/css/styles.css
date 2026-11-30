@@ -1553,6 +1553,8 @@ body.holding-drag .dk-tile.dragging:hover { transform: none; }
 
 .login-card .btn { width: 100%; margin-top: 4px; padding: 12px 14px; font-size: 14.5px; }
 .login-card .btn:disabled { cursor: progress; opacity: 0.6; }
+.login-card .btn.login-back { margin-top: -2px; padding: 9px 14px; font-size: 13px; background: transparent; border-style: dashed; color: var(--text-dim); }
+.login-card .btn.login-back:hover { color: var(--text); }
 
 .login-card.shake { animation: login-shake 0.36s ease; }
 

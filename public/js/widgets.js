@@ -141,6 +141,10 @@ const Widgets = {
     $('#panels').hidden = notesPanel.hidden && todosPanel.hidden;
 
     const area = $('#notesArea');
+    const ro = !!Store.anon;
+    // 匿名访客能看便签和待办，但输入框、勾选、删除全部停用：写操作一个都发不出去
+    area.readOnly = ro;
+    $('#todoInput').disabled = ro;
     if (area.dataset.focused !== '1' && area.value !== cfg.notes.text) area.value = cfg.notes.text;
     $('#notesHint').textContent = cfg.notes.text.length ? cfg.notes.text.length + ' 字' : '';
 
@@ -152,6 +156,7 @@ const Widgets = {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = t.done;
+      cb.disabled = ro;
       cb.addEventListener('change', () => {
         Store.mutate((c) => {
           const it = c.notes.todos.find((x) => x.id === t.id);
@@ -165,6 +170,7 @@ const Widgets = {
       del.type = 'button';
       del.title = '删除';
       del.textContent = '✕';
+      del.disabled = ro;
       del.addEventListener('click', () => {
         Store.mutate((c) => {
           c.notes.todos = c.notes.todos.filter((x) => x.id !== t.id);
@@ -183,6 +189,7 @@ const Widgets = {
     area.addEventListener('focus', () => (area.dataset.focused = '1'));
     area.addEventListener('blur', () => (area.dataset.focused = ''));
     area.addEventListener('input', () => {
+      if (Store.anon) return;
       Store.mutate((c) => {
         c.notes.text = area.value.slice(0, 20000);
       });
@@ -191,6 +198,7 @@ const Widgets = {
 
     $('#todoForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      if (Store.anon) return;
       const input = $('#todoInput');
       const text = input.value.trim();
       if (!text) return;
