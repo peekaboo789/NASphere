@@ -29,10 +29,8 @@
     </nav>
   </header>
 
-  <!-- 右上角低调工具区：内外网切换 + 设置 -->
+  <!-- 右上角只剩设置：登录入口、内外网切换都收在这一个门里 -->
   <div class="corner-tools">
-    <button class="corner-btn" type="button" id="netBtn"></button>
-    <button class="corner-btn" type="button" id="loginBtn" title="登录后可编辑" aria-label="登录" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8.4" cy="15.6" r="4.1"></circle><path d="M11.6 12.4 20 4M16.9 7.1l2.1 2.1M14.4 9.6l2 2"></path></svg></button>
     <button class="corner-btn" type="button" id="settingsBtn" title="设置（快捷键 ,）" aria-label="设置">⚙️</button>
   </div>
 
@@ -305,6 +303,15 @@
     </div>
 
     <div class="tab-body" data-body="safe" hidden>
+      <h3 class="sub">网址取用</h3>
+      <div class="row col">
+        <span>这台设备打主页链接时用哪套网址</span>
+        <div class="seg" id="netModeSeg">
+          <button type="button" data-v="wan">外网网址</button>
+          <button type="button" data-v="lan">内网网址</button>
+        </div>
+        <p class="muted">未登录时一律走外网网址；登录后可以切到内网。这条只记在当前浏览器，各设备互不影响，点一下立即生效。分组自己固定过内外网的，登录后照分组走。</p>
+      </div>
       <p class="muted" id="safeNotice"></p>
       <form id="credentialsForm" class="pw-form">
         <label class="row col"><span>登录账号</span><input type="text" class="field" id="accountInput" maxlength="32" autocomplete="username" spellcheck="false"></label>

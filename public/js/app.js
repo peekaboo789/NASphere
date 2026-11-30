@@ -1,9 +1,5 @@
 'use strict';
 
-/* 右上角内外网图标：描边走 currentColor，跟白色文字令牌一起变 */
-const NET_ICON_LAN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.6 10.6 12 4.2l8.4 6.4V20h-6.2v-5.3H9.8V20H3.6z"></path></svg>';
-const NET_ICON_WAN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.2"></circle><path d="M3.8 12h16.4M12 3.8c2.5 2.4 2.5 14 0 16.4M12 3.8c-2.5 2.4-2.5 14 0 16.4"></path></svg>';
-
 /* ---------- 容器实时数据：3 秒一轮，只在页面上真的有容器组件时才跑 ---------- */
 
 // 每张组件的长宽：刻度与服务端 sanitize 里的钳制范围一一对应，默认值也与 DK 常量一致
@@ -464,8 +460,8 @@ const App = {
   bingToken: 0,
   // 卷 / 盘名单的上一份签名：只有它变了才重铺设置里那排勾选格子
   resPickSig: '',
-  // 当前这台设备走内网还是外网，只记在浏览器本地：同一账号在家/在外的设备互不影响
-  netMode: Prefs.get('netMode', 'lan') === 'wan' ? 'wan' : 'lan',
+  // 当前这台设备走内网还是外网：未登录一律外网，登录后沿用本机上次的选择（初始外网）
+  netMode: 'wan',
 
   async init() {
     // 登录页不记账号：把老版本存在本机的账号名清掉
@@ -497,6 +493,8 @@ const App = {
   async startSession() {
     $('#bootScreen').hidden = true;
     $('#app').hidden = false;
+    // 匿名访客一律外网；登录后按这台设备上次的选择恢复，换设备互不影响
+    this.netMode = Store.anon ? 'wan' : Prefs.get('netMode', 'wan') === 'lan' ? 'lan' : 'wan';
     if (!this.bound) {
       this.bound = true;
       this.bindTopbar();
@@ -523,16 +521,18 @@ const App = {
     }
   },
 
-  // 匿名访客照样看主页，只是右上角多一枚登录钥匙，所有写入口统一在 mutate 那层被拦下来
+  // 匿名访客照样看主页，写入口统一在 mutate 那层拦下来；登录入口与内外网切换都收进了设置里
   syncAuthUi() {
     const anon = !!Store.anon;
-    $('#loginBtn').hidden = !anon;
+    if (anon) this.netMode = 'wan';
     document.documentElement.dataset.anon = anon ? 'on' : 'off';
+    this.syncNetMode();
   },
 
   // 匿名时点到要写配置的地方：主页不收起，直接把登录卡片叠上来，登录完原地接着用
-  askLogin(msg) {
+  askLogin(msg, settingTab) {
     if (!Store.anon) return;
+    this.pendingSettingsTab = settingTab || '';
     this.closeCtxMenu();
     $('#loginBack').hidden = false;
     $('#loginModal').hidden = false;
@@ -1668,6 +1668,14 @@ const App = {
     a.appendChild(icon);
     a.appendChild(title);
 
+    // 未登录只拿得到外网地址：只剩内网入口的卡片点了也打不开，直接给登录入口
+    if (!href && Store.anon) {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.askLogin('这张卡只有内网网址，登录后才能打开', 'safe');
+      });
+    }
+
     if (Store.editMode) {
       const pos = this.flatIds.indexOf(link.id);
       const last = this.flatIds.length - 1;
@@ -1720,6 +1728,8 @@ const App = {
     if (!href) {
       a.addEventListener('click', (e) => {
         if (Store.editMode) return;
+        // 匿名时点开的是「只剩内网网址」，上面那条监听已经弹了登录
+        if (Store.anon) return;
         e.preventDefault();
         this.toast(`「${link.title}」没填${this.modeFor(groupId) === 'lan' ? '内网' : '外网'}网址`, 2800, true);
       });
@@ -2044,7 +2054,7 @@ const App = {
     b.appendChild(this.groupIconNode(g, cls + '-icon'));
     const pop = document.createElement('span');
     pop.className = 'icon-pop';
-    pop.textContent = g.netMode ? `${g.name}（固定走${g.netMode === 'lan' ? '内网' : '外网'}网址）` : g.name;
+    pop.textContent = g.netMode && !Store.anon ? `${g.name}（固定走${g.netMode === 'lan' ? '内网' : '外网'}网址）` : g.name;
     b.appendChild(pop);
     b.setAttribute('aria-label', '分组 ' + g.name);
     return b;
@@ -3143,8 +3153,6 @@ const App = {
 
   bindTopbar() {
     $('#settingsBtn').addEventListener('click', () => this.openSettings('look'));
-    $('#loginBtn').addEventListener('click', () => this.askLogin());
-    $('#netBtn').addEventListener('click', () => this.setNetMode(this.netMode === 'lan' ? 'wan' : 'lan'));
     $('#editModeToggle').addEventListener('change', (e) => {
       Store.editMode = e.target.checked;
       this.renderAll();
@@ -3155,16 +3163,11 @@ const App = {
   },
 
   syncNetMode() {
-    const b = $('#netBtn');
-    const lan = this.netMode === 'lan';
-    const label = lan ? '内网' : '外网';
-    b.innerHTML = lan ? NET_ICON_LAN : NET_ICON_WAN;
-    b.title = `当前用${label}网址打开 · 点击切到${lan ? '外网' : '内网'}`;
-    b.setAttribute('aria-label', b.title);
-    b.dataset.mode = this.netMode;
+    for (const b of $$('#netModeSeg button')) b.classList.toggle('active', b.dataset.v === this.netMode);
   },
 
   setNetMode(mode) {
+    if (Store.anon) return this.askLogin('登录后才能切换到内网网址', 'safe');
     const next = mode === 'wan' ? 'wan' : 'lan';
     if (next === this.netMode) return;
     this.netMode = next;
@@ -3175,8 +3178,9 @@ const App = {
     this.toast(next === 'lan' ? '现在用内网网址打开' : '现在用外网网址打开');
   },
 
-  // 这条链接该用哪套网址：分组固定了就听分组的，否则跟右上角全局开关
+  // 这条链接该用哪套网址：未登录一律外网；登录后分组固定了就听分组的，否则跟设置里那档
   modeFor(groupId) {
+    if (Store.anon) return 'wan';
     return groupMode(Store.cfg.groups.find((g) => g.id === groupId), this.netMode);
   },
 
@@ -3260,6 +3264,7 @@ const App = {
         return;
       }
       $('#loginModal').hidden = true;
+      this.pendingSettingsTab = '';
       this.syncAuthUi();
     });
     $('#loginForm').addEventListener('submit', async (e) => {
@@ -3274,6 +3279,10 @@ const App = {
         $('#loginPassword').value = '';
         await Store.boot();
         await this.startSession();
+        // 从设置齿轮或快捷键触发的登录：登录完直接回到刚才想开的那一栏
+        const tab = this.pendingSettingsTab;
+        this.pendingSettingsTab = '';
+        if (tab) this.openSettings(tab);
       } catch (err) {
         // 匿名浏览时的按需登录：密码错了只在卡片里报错，别把整页切去登录态
         if (Store.anon && Store.cfg) {
@@ -3322,7 +3331,7 @@ const App = {
         this.toggleEdit();
       } else if (e.key === ',') {
         e.preventDefault();
-        if (Store.anon) return this.askLogin('登录后才能修改设置');
+        if (Store.anon) return this.askLogin('登录后才能修改设置', 'look');
         this.openSettings('look');
       }
     });
@@ -3342,7 +3351,7 @@ const App = {
   /* ---------- settings ---------- */
 
   openSettings(tab = 'look') {
-    if (Store.anon) return this.askLogin('登录后才能修改设置');
+    if (Store.anon) return this.askLogin('登录后才能修改设置', tab);
     const m = $('#settingsModal');
     // 已经开着就别再起一次草稿：那会把「取消」能退回的基线挪到当下
     if (!m.hidden) {
@@ -3844,6 +3853,7 @@ const App = {
     $('#gridVal').textContent = String(Board.grid());
     $('#layoutResetBtn').disabled = !Board.isFree();
     this.renderLayoutPane();
+    this.syncNetMode();
 
     const sw = $('#gradientSwatches');
     sw.innerHTML = '';
@@ -3972,6 +3982,8 @@ const App = {
     }
     $('#settingsSave').addEventListener('click', () => this.closeSettings(true));
     $('#settingsCancel').addEventListener('click', () => this.closeSettings(false));
+    // 内外网是这台设备的本地选择，不进草稿，点了立即生效
+    for (const b of $$('#netModeSeg button')) b.addEventListener('click', () => this.setNetMode(b.dataset.v));
     for (const b of $$('.tabs .tab')) b.addEventListener('click', () => this.switchTab(b.dataset.tab));
     $('#appNewBtn').addEventListener('click', () => this.openLinkModal(null));
     // 建组不必先开编辑模式：这一栏和主页编辑条开的是同一个弹层

@@ -844,6 +844,22 @@ function readConfig() {
   return clean;
 }
 
+// 未登录只给外网地址：整份配置照给（主页公开只读），只摘掉内网入口。
+// 前端未登录一律走外网，这里同步把 urlLan 拿掉，免得把内网 IP 暴露给匿名访客。
+function withoutLanUrls(cfg) {
+  return {
+    ...cfg,
+    groups: (cfg.groups || []).map((g) => ({
+      ...g,
+      links: (g.links || []).map((l) => {
+        if (!l.urlLan) return l;
+        const { urlLan, ...rest } = l;
+        return rest;
+      }),
+    })),
+  };
+}
+
 // 登录页背景：登录前拿不到 config.json，所以单独开一份只含壁纸的公开视图。
 // 字段全部按白名单收过，必应也只回服务端已缓存的那条 URL，不替匿名请求对外发请求。
 function loginWallpaperPath() {
@@ -2917,7 +2933,8 @@ const server = http.createServer((req, res) => {
 
   if (p === '/api/config' && req.method === 'GET') {
     const cfg = readConfig();
-    return send(res, 200, cfg, {
+    const body = checkToken(parseCookies(req)[COOKIE_NAME]) ? cfg : withoutLanUrls(cfg);
+    return send(res, 200, body, {
       'Content-Security-Policy': CSP,
       'Cache-Control': 'no-store',
       'X-Config-Rev': configRev(),
