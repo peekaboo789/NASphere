@@ -906,7 +906,14 @@ function publicConfig(cfg) {
     const hidden = new Set(pv.hiddenGroups);
     out.groups = out.groups.filter((g) => !hidden.has(g.id));
   }
-  if (!pv.matrix) out.docker = { items: [] };
+  if (!pv.matrix) {
+    // 只留位置框：前端拿它把被整块摘掉的组件区算成一段空行，收掉以后再排下面的分组。
+    // 容器名、标题、图标一概不出去，这里只是几个坐标数字。
+    out.docker = {
+      items: [],
+      hiddenBoxes: (cfg.docker?.items || []).map((i) => ({ x: i.x, y: i.y, w: i.w, h: i.h })),
+    };
+  }
   return out;
 }
 

@@ -125,26 +125,111 @@ const Board = {
       return;
     }
     board.style.setProperty('--grid', this.grid() + 'px');
-    let bottom = 0;
-    list.forEach((m, i) => {
-      m.el.classList.add('mod');
+    const entries = list.map((m, i) => {
       const b = this.boxOf(m);
-      const x = Math.round(Number(b.x) || 0);
-      const y = Math.round(Number(b.y) || 0);
-      m.el.style.setProperty('--x', x + 'px');
-      m.el.style.setProperty('--y', y + 'px');
-      // 只给过一轴时另一轴留 auto：分组面板那种「宽定了、高随内容撑」就靠这一条
-      if (Number.isFinite(Number(b.w))) m.el.style.setProperty('--w', Math.round(b.w) + 'px');
-      else m.el.style.removeProperty('--w');
-      if (Number.isFinite(Number(b.h))) m.el.style.setProperty('--h', Math.round(b.h) + 'px');
-      else m.el.style.removeProperty('--h');
-      m.el.style.setProperty('--z', String(Number(b.z) || 10 + i));
-      bottom = Math.max(bottom, y + m.el.offsetHeight);
-      if (!this.narrow()) this.bind(m);
+      return {
+        m,
+        x: Math.round(Number(b.x) || 0),
+        y: Math.round(Number(b.y) || 0),
+        w: Number.isFinite(Number(b.w)) ? Math.round(b.w) : null,
+        h: Number.isFinite(Number(b.h)) ? Math.round(b.h) : null,
+        z: String(Number(b.z) || 10 + i),
+      };
+    });
+    // 先把每一块按原坐标摆好量一遍：匿名收空行要的是每块真实的宽高
+    for (const e of entries) {
+      e.m.el.classList.add('mod');
+      e.m.el.style.setProperty('--x', e.x + 'px');
+      e.m.el.style.setProperty('--y', e.y + 'px');
+      if (e.w !== null) e.m.el.style.setProperty('--w', e.w + 'px');
+      else e.m.el.style.removeProperty('--w');
+      if (e.h !== null) e.m.el.style.setProperty('--h', e.h + 'px');
+      else e.m.el.style.removeProperty('--h');
+      e.m.el.style.setProperty('--z', e.z);
+      e.mh = e.m.el.offsetHeight;
+    }
+    const shifts = this.anonRowShifts(entries);
+    let bottom = 0;
+    entries.forEach((e, i) => {
+      const y = Math.max(0, e.y - shifts[i]);
+      e.m.el.style.setProperty('--y', y + 'px');
+      bottom = Math.max(bottom, y + e.mh);
+      if (!this.narrow()) this.bind(e.m);
     });
     // 绝对定位不撑页面：画布得自己按最下面那一块拉出来，不然摆到区外就滚不到
     board.style.height = bottom + 'px';
     this.syncHandles(true);
+  },
+
+  /* 匿名视图里被 publicView 摘掉的模块不占页面：它们原来在哪儿，从那段空行一直连到
+     下一块可见模块的上沿，整段收掉。同一行还有可见模块站着（便签/待办只关一张）时
+     靠 blocked 判定跳过，不能把下面整片上移。
+     分组的高是内容撑的、配置里没有数字，所以空行的下沿直接取下一块可见模块的 y，
+     不依赖被摘掉的那块自身到底多高。 */
+  anonRowShifts(entries) {
+    const none = entries.map(() => 0);
+    if (!Store.anon || this.narrow() || !Store.cfg) return none;
+    const pv = Store.cfg.publicView;
+    if (!pv) return none;
+    const lay = Store.cfg.layout || {};
+    const mods = lay.modules || {};
+    const bw = $('#board')?.clientWidth || 0;
+    if (!bw) return none;
+    const hidden = [];
+    const addHidden = (box) => {
+      if (!box) return;
+      const y = Number(box.y);
+      const h = Number(box.h);
+      if (!Number.isFinite(y)) return;
+      hidden.push({ y, h: Number.isFinite(h) ? h : 0 });
+    };
+    for (const key of ['clock', 'search', 'weather', 'notes', 'todos']) {
+      if (pv[key] === false) addHidden(mods[key]);
+    }
+    if (pv.groups === false) {
+      for (const key of Object.keys(mods)) if (key.startsWith('group:')) addHidden(mods[key]);
+    } else {
+      const hiddenGroups = new Set(Array.isArray(pv.hiddenGroups) ? pv.hiddenGroups : []);
+      for (const key of Object.keys(mods)) {
+        if (key.startsWith('group:') && hiddenGroups.has(key.slice(6))) addHidden(mods[key]);
+      }
+    }
+    if (pv.matrix === false) {
+      // 组件卡被服务端整批摘掉，只留下位置框；一整片组件区算作一段空行
+      const ghosts = (Store.cfg.docker && Store.cfg.docker.hiddenBoxes) || [];
+      const boxes = ghosts
+        .map((b) => ({ x: Number(b.x), y: Number(b.y), w: Number(b.w), h: Number(b.h) }))
+        .filter((b) => Number.isFinite(b.y) && Number.isFinite(b.h) && Number.isFinite(b.w));
+      if (boxes.length) {
+        const top = Math.min(...boxes.map((b) => b.y));
+        const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+        hidden.push({ y: top, w: bw, h: bottom - top });
+      }
+    }
+    if (!hidden.length) return none;
+    const vis = entries.map((e) => ({ y: e.y, h: e.mh || 0 }));
+    const bands = [];
+    for (const hb of hidden) {
+      let end = Infinity;
+      for (const v of vis) if (v.y > hb.y + 0.5) end = Math.min(end, v.y);
+      // 底下没有可见模块：画布按可见底重新算，这一段不用移；高度已知且已经压到下一块身上的也不是空行
+      if (!Number.isFinite(end) || (hb.h && hb.y + hb.h > end + 0.5)) continue;
+      const blocked = vis.some((v) => v.y < end - 0.5 && v.y + v.h > hb.y + 0.5);
+      if (!blocked) bands.push([hb.y, end]);
+    }
+    if (!bands.length) return none;
+    bands.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const band of bands) {
+      const last = merged[merged.length - 1];
+      if (last && band[0] <= last[1] + 0.5) last[1] = Math.max(last[1], band[1]);
+      else merged.push([band[0], band[1]]);
+    }
+    return entries.map((e) => {
+      let cut = 0;
+      for (const band of merged) if (band[1] <= e.y + 0.5) cut += band[1] - band[0];
+      return cut;
+    });
   },
 
   boxOf(m) {
