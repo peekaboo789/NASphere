@@ -139,7 +139,7 @@ docker compose up -d
 
 ```text
 安装目录：./dat
-镜像：ghcr.io/peekaboo789/nasphere:1.2.13
+镜像：ghcr.io/peekaboo789/nasphere:1.2.14
 compose 项目名：nasphere（容器叫 nasphere-nasphere-1）
 宿主端口：18086
 数据目录：./data（就在安装目录里）
@@ -209,10 +209,10 @@ chmod +x deploy.sh
 在安装目录里执行：
 
 ```bash
-./deploy.sh --tag 1.2.13
+./deploy.sh --tag 1.2.14
 ```
 
-脚本会 pull 那个标签的镜像、用同一个 `data/` 重新起容器。不写 `--tag` 就重跑当前默认标签（`1.2.13`），ghcr 上同名标签被重推过时它会拉回新的那份。
+脚本会 pull 那个标签的镜像、用同一个 `data/` 重新起容器。不写 `--tag` 就重跑当前默认标签（`1.2.14`），ghcr 上同名标签被重推过时它会拉回新的那份。
 
 一键安装过的那条命令也可以直接重跑。
 
@@ -284,7 +284,7 @@ uploads/
 docker compose up -d
 ```
 
-镜像本地没有时 compose 自己拉 `ghcr.io/peekaboo789/nasphere:1.2.13`，拉下来直接起容器。
+镜像本地没有时 compose 自己拉 `ghcr.io/peekaboo789/nasphere:1.2.14`，拉下来直接起容器。
 
 默认访问：
 
@@ -317,8 +317,8 @@ http://<NAS-IP>:9000
 `ghcr.io` 拉不动的机器改用离线镜像包：`docker load` 完之后补一个同名标签再起 compose——
 
 ```bash
-docker load -i nasphere-1.2.13-linux-amd64.tar.gz
-docker tag local/nasphere:1.2.13 ghcr.io/peekaboo789/nasphere:1.2.13
+docker load -i nasphere-1.2.14-linux-amd64.tar.gz
+docker tag local/nasphere:1.2.14 ghcr.io/peekaboo789/nasphere:1.2.14
 docker compose up -d
 ```
 
@@ -330,10 +330,10 @@ docker compose up -d
 
 # 🐳 Docker Run
 
-先拉镜像（想自己从源码 build 就换成 `docker build -t ghcr.io/peekaboo789/nasphere:1.2.13 .`）：
+先拉镜像（想自己从源码 build 就换成 `docker build -t ghcr.io/peekaboo789/nasphere:1.2.14 .`）：
 
 ```bash
-docker pull ghcr.io/peekaboo789/nasphere:1.2.13
+docker pull ghcr.io/peekaboo789/nasphere:1.2.14
 ```
 
 然后：
@@ -347,7 +347,7 @@ docker run -d \
   -e NAV_PASSWORD='你自己的密码' \
   -v "$(pwd)/data:/app/data" \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/peekaboo789/nasphere:1.2.13
+  ghcr.io/peekaboo789/nasphere:1.2.14
 ```
 
 `-e NAV_PASSWORD` 只在 `data/auth.json` 还不存在时生效，是唯一能在首次启动前定下非默认密码的口子——compose 和 `deploy.sh` 那两条路线都不带它。
@@ -402,7 +402,7 @@ dist/nasphere-<版本>.sha256
 将镜像包传到 NAS 后：
 
 ```bash
-./deploy.sh --tar dist/nasphere-1.2.13-linux-amd64.tar.gz
+./deploy.sh --tar dist/nasphere-1.2.14-linux-amd64.tar.gz
 ```
 
 脚本会：
@@ -1088,14 +1088,14 @@ Docker 不可用
 }
 ```
 
-切换入口在「设置 → 安全 → 网络模式」：
+切换入口在「设置 → 安全 → 网址取用」，登录后主页右上角也多一枚内外网按钮，点一下就在两档之间来回切：
 
 ```text
-内网
-外网
+外网网址
+内网网址
 ```
 
-这个选择按浏览器记住。没登录的访客固定走外网：内网网址整条不下发，只有内网地址的卡片显示为不可打开，点一下弹登录；登录后回到上次用的模式。
+这个选择按浏览器记住。没登录的访客固定走外网：右上角那枚按钮不出现，内网网址整条不下发，只有内网地址的卡片显示为不可打开，点一下弹登录；登录后回到上次用的模式，按钮也跟着回来。
 
 分组还可以固定：
 
@@ -1474,6 +1474,18 @@ scrypt hash
 账号或密码不正确
 ```
 
+## 未登录时给访客看什么
+
+主页默认对没登录的访客公开只读，但显示哪些模块可以收窄。入口在：
+
+```text
+设置 → 安全 → 未登录时给访客看什么
+```
+
+可以逐项关掉时钟、天气、搜索框、便签、待办、网址分组，以及容器与读数卡（这一项同时关掉匿名侧的 Docker 状态和资源用量接口）。网址分组还可以只公开其中几组，没打勾的分组连网址带图标都不下发给匿名访客。默认全开，和以前的公开主页一致。
+
+这些开关只影响没登录的访客：关掉的模块在匿名页面上不画，匿名配置里也不带它们的数据；登录后的视图和设备上的原配置一律照旧。匿名访客点任何写操作仍然要登录。
+
 ---
 
 # 💾 备份与迁移
@@ -1670,7 +1682,7 @@ dat/
 | --------------- | -------------------------- | ------------- |
 | `INSTALL_ROOT`  | `./dat`                    | 安装目录（相对当前目录），等价于 `--root` |
 | `IMAGE`         | `ghcr.io/peekaboo789/nasphere` | 镜像仓库，换 fork 或内网仓库就改它 |
-| `TAG`           | `1.2.13`                    | 镜像标签（脚本里写死的默认值，不读 package.json） |
+| `TAG`           | `1.2.14`                    | 镜像标签（脚本里写死的默认值，不读 package.json） |
 | `HOST_PORT`     | `18086`                    | NAS 宿主机端口     |
 | `DATA_DIR`      | `<安装目录>/data`              | 宿主侧数据目录      |
 | `TZ`            | `Asia/Shanghai`            | 写进 compose 的容器时区 |
@@ -1711,10 +1723,10 @@ dat/
 修改数据目录。
 
 ```bash
-./deploy.sh --tag 1.2.13
+./deploy.sh --tag 1.2.14
 ```
 
-指定镜像版本，也就是拉 `ghcr.io/peekaboo789/nasphere:1.2.13`。
+指定镜像版本，也就是拉 `ghcr.io/peekaboo789/nasphere:1.2.14`。
 
 ```bash
 ./deploy.sh --dry-run
@@ -1723,7 +1735,7 @@ dat/
 只显示操作，不执行。
 
 ```bash
-./deploy.sh --tar dist/nasphere-1.2.13-linux-arm64.tar.gz
+./deploy.sh --tar dist/nasphere-1.2.14-linux-arm64.tar.gz
 ```
 
 使用离线镜像，跳过 `docker pull`。
@@ -1923,6 +1935,14 @@ NASphere 当前是：
 ---
 
 # 🆕 更新日志
+
+## v1.2.14
+
+登录后主页右上角恢复内外网切换按钮，设置里的同一档开关保留；没登录的访客看不到这枚按钮，仍固定走外网。
+
+「设置 → 安全」新增「未登录时给访客看什么」：时钟、天气、搜索框、便签、待办、网址分组、容器与读数卡逐项开关，网址分组还能只公开其中几组。默认全开，与过去的公开主页一致。
+
+关掉的模块在匿名页面上不画，服务端下发的匿名配置也不带它们的数据；容器与读数卡关掉时，匿名侧的 Docker 状态和资源用量接口只回一个「已隐藏」。登录后的视图和设备上的原配置不受影响。
 
 ## v1.2.13
 

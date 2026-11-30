@@ -1,5 +1,9 @@
 'use strict';
 
+/* 右上角内外网图标：描边走 currentColor，登录后才显示这枚按钮 */
+const NET_ICON_LAN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.6 10.6 12 4.2l8.4 6.4V20h-6.2v-5.3H9.8V20H3.6z"></path></svg>';
+const NET_ICON_WAN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.2"></circle><path d="M3.8 12h16.4M12 3.8c2.5 2.4 2.5 14 0 16.4M12 3.8c-2.5 2.4-2.5 14 0 16.4"></path></svg>';
+
 /* ---------- 容器实时数据：3 秒一轮，只在页面上真的有容器组件时才跑 ---------- */
 
 // 每张组件的长宽：刻度与服务端 sanitize 里的钳制范围一一对应，默认值也与 DK 常量一致
@@ -521,7 +525,7 @@ const App = {
     }
   },
 
-  // 匿名访客照样看主页，写入口统一在 mutate 那层拦下来；登录入口与内外网切换都收进了设置里
+  // 匿名访客照样看主页，写入口统一在 mutate 那层拦下来；内外网按钮只给登录的人，匿名一律外网
   syncAuthUi() {
     const anon = !!Store.anon;
     if (anon) this.netMode = 'wan';
@@ -608,6 +612,10 @@ const App = {
     document.title = ap.title || 'NASphere';
     $('#clockBox').hidden = !ap.widgets.clock;
     $('#weatherChip').hidden = !ap.widgets.weather;
+    // 匿名视角再按 publicView 收一道：搜索框不在公开清单里时连整行一起收掉
+    const hideSearch = !!Store.anon && Store.cfg.publicView?.search === false;
+    $('#searchForm').hidden = hideSearch;
+    $('#hero').hidden = $('#clockBox').hidden && hideSearch;
     // 顶栏只有天气那一枚芯片，所以「芯片平时会不会出现」要由设置说了算（CSS 靠这个属性收掉整行）
     root.dataset.weather = ap.widgets.weather ? 'on' : 'off';
     this.applyWallpaper(ap.wallpaper);
@@ -2423,6 +2431,11 @@ const App = {
 
   renderSearch() {
     const eng = this.currentEngine();
+    // 匿名访客没被公开搜索框时服务端连引擎表都不下发，这里把整行收掉就完事
+    if (!eng) {
+      $('#searchForm').hidden = true;
+      return;
+    }
     $('#engineName').textContent = eng.name;
     $('#engineIcon').replaceChildren(this.engineIcon(eng));
     $('#engineBtn').title = `当前引擎：${eng.name}，点击切换`;
@@ -3152,6 +3165,7 @@ const App = {
   /* ---------- topbar / edit mode ---------- */
 
   bindTopbar() {
+    $('#netBtn').addEventListener('click', () => this.setNetMode(this.netMode === 'lan' ? 'wan' : 'lan'));
     $('#settingsBtn').addEventListener('click', () => this.openSettings('look'));
     $('#editModeToggle').addEventListener('change', (e) => {
       Store.editMode = e.target.checked;
@@ -3164,6 +3178,14 @@ const App = {
 
   syncNetMode() {
     for (const b of $$('#netModeSeg button')) b.classList.toggle('active', b.dataset.v === this.netMode);
+    const b = $('#netBtn');
+    b.hidden = !!Store.anon;
+    if (b.hidden) return;
+    const lan = this.netMode === 'lan';
+    b.innerHTML = lan ? NET_ICON_LAN : NET_ICON_WAN;
+    b.title = `当前用${lan ? '内网' : '外网'}网址打开 · 点击切到${lan ? '外网' : '内网'}`;
+    b.setAttribute('aria-label', b.title);
+    b.dataset.mode = this.netMode;
   },
 
   setNetMode(mode) {
@@ -3890,6 +3912,39 @@ const App = {
     $('#iconTemplate').value = ap.iconTemplate;
     $('#cityInput').value = cfg.weather.city || '';
 
+    // 匿名可见模块：缺字段一律按可见算，老配置升上来与以前一样
+    const pv = cfg.publicView || {};
+    $('#pvClock').checked = pv.clock !== false;
+    $('#pvWeather').checked = pv.weather !== false;
+    $('#pvSearch').checked = pv.search !== false;
+    $('#pvNotes').checked = pv.notes !== false;
+    $('#pvTodos').checked = pv.todos !== false;
+    $('#pvGroups').checked = pv.groups !== false;
+    $('#pvMatrix').checked = pv.matrix !== false;
+    $('#pvGroupRow').hidden = pv.groups === false;
+    const pvList = $('#pvGroupList');
+    pvList.innerHTML = '';
+    for (const g of cfg.groups) {
+      const li = document.createElement('li');
+      li.className = 'row';
+      const name = document.createElement('span');
+      name.textContent = g.name;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !(pv.hiddenGroups || []).includes(g.id);
+      cb.addEventListener('change', () => {
+        Store.mutate((c) => {
+          c.publicView = c.publicView || {};
+          const hidden = new Set(c.publicView.hiddenGroups || []);
+          if (cb.checked) hidden.delete(g.id);
+          else hidden.add(g.id);
+          c.publicView.hiddenGroups = [...hidden];
+        });
+      });
+      li.append(name, cb);
+      pvList.append(li);
+    }
+
     const gl = $('#groupList');
     gl.innerHTML = '';
     cfg.groups.forEach((g, i) => {
@@ -4183,6 +4238,25 @@ const App = {
       this.applyAppearance();
       Widgets.refreshWeather(true);
     });
+
+    // 「未登录时给访客看什么」：只写 publicView，登录后的视图不受影响
+    const bindPublic = (sel, key) => {
+      $(sel).addEventListener('change', (e) => {
+        const on = e.target.checked;
+        Store.mutate((c) => {
+          c.publicView = c.publicView || {};
+          c.publicView[key] = on;
+        });
+        if (key === 'groups') $('#pvGroupRow').hidden = !on;
+      });
+    };
+    bindPublic('#pvClock', 'clock');
+    bindPublic('#pvWeather', 'weather');
+    bindPublic('#pvSearch', 'search');
+    bindPublic('#pvNotes', 'notes');
+    bindPublic('#pvTodos', 'todos');
+    bindPublic('#pvGroups', 'groups');
+    bindPublic('#pvMatrix', 'matrix');
     $('#iconDefault').addEventListener('change', (e) => Prefs.set('defaultIconKind', e.target.value));
     $('#iconTemplate').addEventListener('change', (e) => {
       const v = normalizeUrl(e.target.value);

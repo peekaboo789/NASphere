@@ -529,6 +529,17 @@ function defaultConfig() {
     },
     notes: { text: '', todos: [] },
     weather: { enabled: true, city: '上海', lat: 31.2304, lon: 121.4737 },
+    // 未登录访客能看到哪些模块：默认全开（与旧版匿名主页一致），关掉哪块就既不下发数据也不画那一块
+    publicView: {
+      clock: true,
+      weather: true,
+      search: true,
+      notes: true,
+      todos: true,
+      groups: true,
+      matrix: true,
+      hiddenGroups: [],
+    },
     // 主页排列：出厂一个坐标都不写，整页走自动排版。谁被拖过，那一块才进 modules
     layout: { grid: LAY.gridDef, modules: {} },
   };
@@ -607,6 +618,21 @@ function sanitize(raw) {
     weather: ap.widgets?.weather !== false,
   };
   const weatherOn = src.weather ? Boolean(src.weather.enabled) : true;
+  // 匿名可见性：默认全开（与升级前一致）；分组只认配置里真有的 id，坏值不落盘
+  const pv = src.publicView && typeof src.publicView === 'object' ? src.publicView : {};
+  const hiddenGroups = Array.isArray(pv.hiddenGroups)
+    ? [...new Set(pv.hiddenGroups.map((v) => String(v)).filter((id) => groupIds.has(id)))]
+    : [];
+  const publicView = {
+    clock: pv.clock !== false,
+    weather: pv.weather !== false,
+    search: pv.search !== false,
+    notes: pv.notes !== false,
+    todos: pv.todos !== false,
+    groups: pv.groups !== false,
+    matrix: pv.matrix !== false,
+    hiddenGroups,
+  };
 
   return {
     version: 1,
@@ -656,6 +682,7 @@ function sanitize(raw) {
       lat: num(src.weather?.lat, -90, 90, 31.2304),
       lon: num(src.weather?.lon, -180, 180, 121.4737),
     },
+    publicView,
     // 整页排列：网格密度 + 各模块的坐标尺寸。没拖过 = 这一栏空着，页面走自动排版
     layout: normLayout(src.layout, groupIds, { ...widgets, weather: widgets.weather && weatherOn }),
   };
@@ -844,9 +871,8 @@ function readConfig() {
   return clean;
 }
 
-// 未登录只给外网地址：整份配置照给（主页公开只读），只摘掉内网入口。
-// 前端未登录一律走外网，这里同步把 urlLan 拿掉，免得把内网 IP 暴露给匿名访客。
-function withoutLanUrls(cfg) {
+// 未登录只给外网地址：前端未登录一律走外网，这里同步把 urlLan 拿掉，免得把内网 IP 暴露给匿名访客。
+function stripLanUrls(cfg) {
   return {
     ...cfg,
     groups: (cfg.groups || []).map((g) => ({
@@ -860,6 +886,30 @@ function withoutLanUrls(cfg) {
   };
 }
 
+// 匿名访客拿到的那份配置：先按 publicView 把没公开的模块连数据一起摘掉，再抹内网入口。
+// 前端只拿这一份，所以关掉的模块在页面上不会画、接口里也读不到内容。
+function publicConfig(cfg) {
+  const pv = { ...defaultConfig().publicView, ...(cfg.publicView || {}) };
+  const out = stripLanUrls(cfg);
+  const widgets = { ...out.appearance.widgets };
+  if (!pv.clock) widgets.clock = false;
+  if (!pv.weather) widgets.weather = false;
+  if (!pv.notes) widgets.notes = false;
+  if (!pv.todos) widgets.todos = false;
+  out.appearance = { ...out.appearance, widgets };
+  if (!pv.weather) out.weather = { enabled: false, city: '', lat: 0, lon: 0 };
+  if (!pv.search) out.search = { default: '', engines: [] };
+  if (!pv.notes) out.notes = { ...out.notes, text: '' };
+  if (!pv.todos) out.notes = { ...out.notes, todos: [] };
+  if (!pv.groups) out.groups = [];
+  else if (pv.hiddenGroups && pv.hiddenGroups.length) {
+    const hidden = new Set(pv.hiddenGroups);
+    out.groups = out.groups.filter((g) => !hidden.has(g.id));
+  }
+  if (!pv.matrix) out.docker = { items: [] };
+  return out;
+}
+
 // 登录页背景：登录前拿不到 config.json，所以单独开一份只含壁纸的公开视图。
 // 字段全部按白名单收过，必应也只回服务端已缓存的那条 URL，不替匿名请求对外发请求。
 function loginWallpaperPath() {
@@ -869,8 +919,8 @@ function loginWallpaperPath() {
   return /^[A-Za-z0-9._-]{1,80}$/.test(name) ? '/media/' + name : '';
 }
 
-// 匿名访客能取的那几张图：壁纸 + 配置里引用到的 /media 地址（图标、上传图、视频壁纸）+ 抓图留档。
-// 目录里没被引用的文件仍然要登录。主页一次要拉几十张图，1.5 秒内复用同一份集合，别每张都重读配置。
+// 匿名访客能取的那几张图：壁纸 + 公开视图里引用到的 /media 地址（图标、上传图、视频壁纸）。
+// 没公开的分组、没被引用的上传件仍然要登录。主页一次要拉几十张图，1.5 秒内复用同一份集合，别每张都重读配置。
 let publicMediaAt = 0;
 let publicMediaSet = new Set();
 function publicMediaPath(p) {
@@ -878,12 +928,11 @@ function publicMediaPath(p) {
   if (Date.now() - publicMediaAt > 1500) {
     const set = new Set();
     try {
-      const cfg = readConfig();
+      const cfg = publicConfig(readConfig());
       for (const s of collectStrings(cfg, new Set())) set.add(s);
       const name = path.basename(String(cfg.appearance.wallpaper.value || ''));
       if (cfg.appearance.wallpaper.kind === 'upload' && /^[A-Za-z0-9._-]{1,80}$/.test(name)) set.add('/media/' + name);
     } catch {}
-    for (const rec of Object.values(readIconCache())) if (rec && typeof rec.file === 'string') set.add(rec.file);
     publicMediaSet = set;
     publicMediaAt = Date.now();
   }
@@ -2898,7 +2947,7 @@ const server = http.createServer((req, res) => {
 
   if (!/^(GET|POST|PUT|HEAD)$/.test(req.method)) return send(res, 405, { error: 'method not allowed' }, { Allow: 'GET, POST, PUT, HEAD' });
 
-  // 主页对匿名访客公开只读：整份配置和两组实时读数照常给（谁都能看主页），写操作仍然要登录
+  // 主页对匿名访客公开只读：配置按 publicView 裁剪后下发，两组实时读数按 matrix 门禁，写操作仍然要登录
   const publicRead =
     req.method === 'GET' &&
     (p === '/api/config' || p === '/api/config/rev' || p === '/api/docker/state' || p === '/api/system/state');
@@ -2933,7 +2982,7 @@ const server = http.createServer((req, res) => {
 
   if (p === '/api/config' && req.method === 'GET') {
     const cfg = readConfig();
-    const body = checkToken(parseCookies(req)[COOKIE_NAME]) ? cfg : withoutLanUrls(cfg);
+    const body = checkToken(parseCookies(req)[COOKIE_NAME]) ? cfg : publicConfig(cfg);
     return send(res, 200, body, {
       'Content-Security-Policy': CSP,
       'Cache-Control': 'no-store',
@@ -3040,6 +3089,10 @@ const server = http.createServer((req, res) => {
 
   // 磁贴要的数据：只看配置里挂出来的那几个容器，客户端不能自己点名要别人机器上的容器
   if (p === '/api/docker/state' && req.method === 'GET') {
+    // 匿名且「容器与读数卡」没公开：既不查 Docker，也不回任何容器名
+    if (!checkToken(parseCookies(req)[COOKIE_NAME]) && readConfig().publicView?.matrix === false) {
+      return send(res, 200, { available: false, hidden: true, containers: {} }, { 'Cache-Control': 'no-store' });
+    }
     return dockerState(containerRefs(readConfig()))
       .then((r) => send(res, 200, r, { 'Cache-Control': 'no-store' }))
       .catch((e) => send(res, 200, { available: false, error: e.message, containers: {} }, { 'Cache-Control': 'no-store' }));
@@ -3080,6 +3133,9 @@ const server = http.createServer((req, res) => {
 
   // NAS 资源读数：内存、各卷用量、物理盘型号。全是容量数字，没有一个文件内容
   if (p === '/api/system/state' && req.method === 'GET') {
+    if (!checkToken(parseCookies(req)[COOKIE_NAME]) && readConfig().publicView?.matrix === false) {
+      return send(res, 200, { hidden: true }, { 'Cache-Control': 'no-store' });
+    }
     return systemState().then((r) => send(res, 200, r, { 'Cache-Control': 'no-store' }));
   }
 

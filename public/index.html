@@ -29,8 +29,9 @@
     </nav>
   </header>
 
-  <!-- 右上角只剩设置：登录入口、内外网切换都收在这一个门里 -->
+  <!-- 右上角：登录后多一枚内外网切换，匿名访客只看到设置；登录入口仍收在设置里 -->
   <div class="corner-tools">
+    <button class="corner-btn" type="button" id="netBtn" hidden></button>
     <button class="corner-btn" type="button" id="settingsBtn" title="设置（快捷键 ,）" aria-label="设置">⚙️</button>
   </div>
 
@@ -310,7 +311,21 @@
           <button type="button" data-v="wan">外网网址</button>
           <button type="button" data-v="lan">内网网址</button>
         </div>
-        <p class="muted">未登录时一律走外网网址；登录后可以切到内网。这条只记在当前浏览器，各设备互不影响，点一下立即生效。分组自己固定过内外网的，登录后照分组走。</p>
+        <p class="muted">未登录时一律走外网网址；登录后可以切到内网，主页右上角那枚内外网按钮和这里联动。这条只记在当前浏览器，各设备互不影响，点一下立即生效。分组自己固定过内外网的，登录后照分组走。</p>
+      </div>
+      <h3 class="sub">未登录时给访客看什么</h3>
+      <p class="muted">只影响没登录的访客：关掉的模块在匿名页面上不画，配置和接口里也不给他们数据；登录后的视图一律照旧。默认全开，与以前的公开主页一致。</p>
+      <label class="row"><span>时钟与问候</span><input type="checkbox" id="pvClock"></label>
+      <label class="row"><span>天气</span><input type="checkbox" id="pvWeather"></label>
+      <label class="row"><span>搜索框</span><input type="checkbox" id="pvSearch"></label>
+      <label class="row"><span>便签</span><input type="checkbox" id="pvNotes"></label>
+      <label class="row"><span>待办</span><input type="checkbox" id="pvTodos"></label>
+      <label class="row"><span>网址分组</span><input type="checkbox" id="pvGroups"></label>
+      <label class="row"><span>容器与读数卡（含 Docker 状态、资源用量接口）</span><input type="checkbox" id="pvMatrix"></label>
+      <div class="row col" id="pvGroupRow">
+        <span>公开哪些分组</span>
+        <p class="muted">「网址分组」开着时才生效：没打勾的分组连网址带图标都不给匿名访客。</p>
+        <ul class="app-list" id="pvGroupList"></ul>
       </div>
       <p class="muted" id="safeNotice"></p>
       <form id="credentialsForm" class="pw-form">
